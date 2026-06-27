@@ -1,0 +1,59 @@
+################################################################################
+# GitLab CI/CD pipeline for the Access Control Service (ACS)
+#
+# Ported from the previous Travis CI configuration (.travis.yml). It builds and
+# tests the multi-module Maven project on Java 8 and deploys the artifacts.
+################################################################################
+
+# Java 8 + Maven build image (matches maven.compiler.source/target 1.8 in pom.xml).
+image: maven:3.8-jdk-8
+
+# Cache the local Maven repository between jobs/runs to speed up builds.
+variables:
+  MAVEN_OPTS: "-Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository"
+  MAVEN_CLI_OPTS: "-s acs-ci-config/mvn_settings.xml -B"
+
+cache:
+  key: "$CI_COMMIT_REF_SLUG"
+  paths:
+    - .m2/repository
+
+stages:
+  - test
+  - deploy
+
+# Shared prerequisite setup, mirroring the Travis `before_script`.
+before_script:
+  - pushd acs-ci-config/config-common
+  - . ./install-prereqs.sh
+  - popd
+  - mvn --version
+
+# Unit and controller tests for NON-hierarchical attributes.
+unit-tests:
+  stage: test
+  script:
+    - echo "Running unit and controller tests for NON-hierarchical attributes"
+    - mvn clean verify $MAVEN_CLI_OPTS -Ppublic
+  artifacts:
+    when: always
+    reports:
+      junit:
+        - "**/target/surefire-reports/TEST-*.xml"
+        - "**/target/failsafe-reports/TEST-*.xml"
+
+# Unit and controller tests for hierarchical attributes, then deploy.
+deploy:
+  stage: deploy
+  script:
+    - echo "Running unit and controller tests for hierarchical attributes"
+    - mvn verify deploy $MAVEN_CLI_OPTS -Ppredix-titan -Dartifactory.password=${ARTIFACTORY_PASSWORD}
+  artifacts:
+    when: always
+    reports:
+      junit:
+        - "**/target/surefire-reports/TEST-*.xml"
+        - "**/target/failsafe-reports/TEST-*.xml"
+  only:
+    - develop
+    - master
